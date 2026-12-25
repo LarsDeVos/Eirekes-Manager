@@ -11,6 +11,8 @@ from unidecode import unidecode
 
 BASE_URL = "https://oilsjterseliekes.be"
 MIN_LYRICS_LINES = 5
+# Rows of the album track list (CSS selector)
+TRACK_ROWS = "main ol.tracklist > li"
 
 
 def normalize_title(title):
@@ -25,10 +27,13 @@ def normalize_title(title):
 
 
 def parse_track_links(html_content):
-    """All /tracks/... links of this site in an album page (no duplicates)."""
+    """The /tracks/... links in the track list of an album page (no duplicates).
+
+    Links outside the track list (e.g. "Hit van de week") are other albums' tracks.
+    """
     soup = BeautifulSoup(html_content, "html.parser")
     links = []
-    for a in soup.find_all("a", href=True):
+    for a in soup.select(f"{TRACK_ROWS} a[href]"):
         href = a["href"]
         if "/tracks/" not in href:
             continue
@@ -47,7 +52,7 @@ def parse_track_links(html_content):
 def parse_lyrics(html_content):
     """(lyrics or None, soup) from a track page; short texts are not lyrics."""
     soup = BeautifulSoup(html_content, "html.parser")
-    body = soup.find("div", class_="tekst")
+    body = soup.find("div", class_="lyrics")
     if not body:
         return None, soup
     lyrics = body.get_text("\n", strip=True).strip()
