@@ -17,7 +17,7 @@ import music_tag
 
 from ..core.artist_catalog import ArtistCatalog, artists_from_plex_csv
 from ..core.artist_sync import DEFAULT_URL, to_raw_url, pick_catalog_file, fetch_in_background
-from ..core.filenames import list_audio_files, track_filename
+from ..core.filenames import FORMAT_ARTIST_TITLE, list_audio_files, track_filename
 from ..core.metadata import (TAG_MAP, ARTIST_KEYS, COMBO_OPTIONS, form_order,
                              effective_metadata, common_values)
 from ..core.staging import CSV_OPTIONS, build_staged_changes
@@ -356,7 +356,8 @@ class MusicTaggerApp(QMainWindow):
                 file_data = staged[file_path]
                 predicted_name = track_filename(file_data.get('tracknumber', 0),
                                                 file_data.get('artist'), file_data.get('title'),
-                                                os.path.splitext(file_path)[1])
+                                                os.path.splitext(file_path)[1],
+                                                file_data.get('_rename_format', FORMAT_ARTIST_TITLE))
                 item.setText(f"* {predicted_name}")
             self.mark_staged(item)
 

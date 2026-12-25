@@ -16,7 +16,7 @@ import music_tag
 from mutagen.mp4 import MP4, MP4Cover
 
 from ..i18n import tr
-from .filenames import track_filename
+from .filenames import FORMAT_ARTIST_TITLE, track_filename
 from .metadata import NUMERIC_KEYS, read_compilation
 from .release_type import read_release_type, write_release_type
 from .tag_values import clean_value, safe_get, force_remove
@@ -198,14 +198,21 @@ def _write_artwork(path, art_path, to_jpeg):
 
 
 def _rename(path, changes):
-    """Rename to '03 - Artist - Title.ext' (new values first, else the file's)."""
+    """Rename to the chosen format (new values first, else the file's).
+
+    Never overwrites another file: raises FileExistsError instead.
+    """
     f = music_tag.load_file(path)
     new_filename = track_filename(changes.get('tracknumber', str(f['tracknumber'])),
                                   changes.get('artist', str(f['artist'])),
                                   changes.get('title', str(f['title'])),
-                                  os.path.splitext(path)[1])
+                                  os.path.splitext(path)[1],
+                                  changes.get('_rename_format', FORMAT_ARTIST_TITLE))
     new_full_path = os.path.join(os.path.dirname(path), new_filename)
     if path != new_full_path:
+        # samefile: only upper/lower case changes on a case-insensitive disk
+        if os.path.exists(new_full_path) and not os.path.samefile(path, new_full_path):
+            raise FileExistsError(tr("err_name_taken").format(new_filename))
         shutil.move(path, new_full_path)
         logging.info(tr("renamed_log").format(new_filename))
     return new_full_path

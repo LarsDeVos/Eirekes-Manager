@@ -134,3 +134,14 @@ def test_save_pending_counts_and_collects(tmp_path):
     assert batch.paths == [good, bad]
     assert batch.failed == {bad: {"year": "nooit"}}
     assert len(batch.errors) == 1
+
+
+def test_rename_never_overwrites_another_file(mp3_file):
+    other = os.path.join(os.path.dirname(mp3_file), "01 - Titel.mp3")
+    with open(other, "wb") as fh:
+        fh.write(b"other song")
+    result = save_file_changes(mp3_file, {"title": "Titel", "tracknumber": "1",
+                                          "_rename": True, "_rename_format": "number_title"})
+    assert not result.ok and result.path == mp3_file and os.path.exists(mp3_file)
+    with open(other, "rb") as fh:
+        assert fh.read() == b"other song"

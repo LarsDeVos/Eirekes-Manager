@@ -350,7 +350,24 @@ class ArtistDelegate(QStyledItemDelegate):
     def createEditor(self, parent, option, index):
         editor = ArtistLineEdit(self.catalog, parent)
         editor.setMinimumHeight(0)
+        editor.setStyleSheet("padding: 0 5px;")   # the theme's padding cuts off the text in a row
         return editor
+
+    def updateEditorGeometry(self, editor, option, index):
+        """Wider than the cell, so the whole name is readable: also covers the
+        column to the left, and grows up to the full table width for long names."""
+        rect = option.rect
+        view = option.widget
+        if view is not None:
+            left = view.visualRect(index.siblingAtColumn(index.column() - 1)).left()
+            rect.setLeft(max(0, min(left, rect.left())))
+            text = index.data(Qt.ItemDataRole.EditRole) or ""
+            needed = editor.fontMetrics().horizontalAdvance(text) + 60   # + picker button, padding
+            available = view.viewport().width()
+            width = max(rect.width(), min(needed, available))
+            rect.setLeft(max(0, min(rect.left(), available - width)))
+            rect.setWidth(width)
+        editor.setGeometry(rect)
 
     def setEditorData(self, editor, index):
         editor.setText(index.data(Qt.ItemDataRole.EditRole) or "")

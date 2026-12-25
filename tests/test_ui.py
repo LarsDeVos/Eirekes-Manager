@@ -10,7 +10,7 @@ import pytest
 from PyQt6.QtCore import QSettings, Qt
 
 from eirekes_manager.core.metadata import read_metadata
-from eirekes_manager.ui.artist_field import ArtistField, ArtistPickerDialog, _split_current_segment
+from eirekes_manager.ui.artist_field import ArtistField, ArtistLineEdit, ArtistPickerDialog, _split_current_segment
 from eirekes_manager.ui.csv_matcher import CsvMatcherDialog
 from eirekes_manager.ui.main_window import MusicTaggerApp, image_to_jpeg
 from eirekes_manager.ui.web_matcher import COL_ARTIST, WebMatcherDialog
@@ -193,3 +193,41 @@ def test_artist_field_and_picker(qapp, catalog):
     field.refresh_hint()
     picker = ArtistPickerDialog(catalog, "Den Bremt feat. Gary")
     assert picker.result_text() == "Den Bremt feat. Gary"
+
+
+def test_web_matcher_file_name_format(window, music_folder, monkeypatch):
+    dlg = WebMatcherDialog(window.get_current_files(), window)
+    assert dlg.cmb_format.currentData() == "number_artist_title"
+    monkeypatch.setattr(dlg.scraper, "fetch_data", lambda url: (
+        ["Album", "", "2026", "", ""], [["1", "Een", "Gary", "", ""], ["2", "Twee", "Gary", "", ""]]))
+    dlg.url_input.setText("https://oilsjterseliekes.be/cds/x")
+    dlg.run_fetch()
+    dlg.cmb_format.setCurrentIndex(dlg.cmb_format.findData("number_title"))
+    dlg.matches_confirmed.connect(window.stage_matches)
+    dlg.confirm_matches()
+
+    assert window.list_items()[0].text() == "* 01 - Een.m4a"
+    window.save_all_changes()
+    assert sorted(os.listdir(music_folder)) == ["01 - Een.m4a", "02 - Twee.mp3"]
+    # the choice is remembered
+    assert WebMatcherDialog(window.get_current_files(), window).cmb_format.currentData() == "number_title"
+
+
+def test_web_matcher_shows_full_artist_names(window, monkeypatch):
+    long_name = "Pascal, Peter, Werner, Boein, Michelleken, Tommeken & Den Boord"
+    dlg = WebMatcherDialog(window.get_current_files(), window)
+    monkeypatch.setattr(dlg.scraper, "fetch_data", lambda url: (
+        ["Album", "", "2026", "", ""], [["1", "Een", long_name, "", ""]]))
+    dlg.url_input.setText("https://oilsjterseliekes.be/cds/x")
+    dlg.run_fetch()
+    dlg.resize(1300, 800)
+    dlg.show()
+    dlg.web_table.setCurrentCell(0, COL_ARTIST)
+    assert long_name in dlg.lbl_row_detail.text()
+
+    item = dlg.web_table.item(0, COL_ARTIST)
+    dlg.web_table.editItem(item)
+    editor = dlg.web_table.findChild(ArtistLineEdit)
+    assert editor.width() > dlg.web_table.visualItemRect(item).width()
+    assert editor.width() > editor.fontMetrics().horizontalAdvance(item.text())
+    dlg.close()

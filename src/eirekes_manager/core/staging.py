@@ -5,6 +5,7 @@ Turn matched web/CSV data into pending changes per file.
 Pending changes are a dict {tag key: value}; keys starting with "_" are
 instructions for the save step, not tags:
   _rename        rename the file to "03 - Artist - Title.ext"
+  _rename_format other file name format, see core/filenames.py
   _lyrics        write the lyrics to a .txt next to the file
   _artwork_path  image to embed as cover art
 """
@@ -23,7 +24,8 @@ def build_staged_changes(files, track_data, album_data, options,
     """Return {path: changes} for `files` matched row by row to `track_data`.
 
     album_data  [album, ?, year, ...] from the web scraper (or None)
-    options     {'title', 'artist', 'track', 'rename', 'lyrics'} -> bool
+    options     {'title', 'artist', 'track', 'rename', 'lyrics'} -> bool,
+                'rename_format' -> file name format (optional)
     normalize_artist  callable that cleans an artist string (artist catalog)
     existing    pending changes to add to (append mode), left unchanged
     """
@@ -45,6 +47,9 @@ def build_staged_changes(files, track_data, album_data, options,
 
         if options.get('rename'):
             file_data['_rename'] = True
+            file_data.pop('_rename_format', None)   # from an earlier match
+            if options.get('rename_format'):
+                file_data['_rename_format'] = options['rename_format']
 
         if track_info is not None:
             if options.get('track'):

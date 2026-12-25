@@ -5,12 +5,13 @@ import os
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QListWidget, QAbstractItemView, QGroupBox,
                              QSplitter, QWidget, QListWidgetItem, QApplication,
-                             QTableWidget, QTableWidgetItem, QHeaderView, QCheckBox, QMenu)
+                             QTableWidget, QTableWidgetItem, QHeaderView, QCheckBox, QComboBox, QMenu)
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QBrush, QIcon, QPixmap, QPainter
 
 from ..core.artist_catalog import TAG_AKV
 from ..core.artist_review import STATUSES, web_row_status
+from ..core.filenames import FORMAT_ARTIST_TITLE, FORMAT_TITLE
 from ..i18n import tr
 from ..scraping.album_scraper import AlbumScraper
 from .artist_field import ArtistDelegate, ArtistPickerDialog
@@ -48,10 +49,14 @@ class WebMatcherDialog(QDialog):
     def __init__(self, current_files, parent=None, catalog=None):
         super().__init__(parent)
         self.catalog = catalog if catalog is not None else getattr(parent, "catalog", None)
+        self.settings = getattr(parent, "settings", None)   # remembers the file name format
         self.web_artists = []      # original artist strings from the website
         self._filling = False
         self.setWindowTitle(tr("matcher_title"))
-        self.resize(1100, 800)
+        width = 1300
+        if self.screen() is not None:
+            width = min(width, self.screen().availableGeometry().width() - 40)
+        self.resize(width, 800)
         self.scraper = AlbumScraper()
 
         self.local_files = current_files
@@ -102,7 +107,24 @@ class WebMatcherDialog(QDialog):
         self.chk_suggest.setEnabled(self.catalog is not None)
         self.chk_suggest.toggled.connect(self.refresh_artist_suggestions)
         opt_layout.addWidget(self.chk_suggest)
-        opt_group.setLayout(opt_layout)
+
+        # File name format (only used when renaming)
+        self.cmb_format = QComboBox()
+        self.cmb_format.addItem(tr("format_artist_title"), FORMAT_ARTIST_TITLE)
+        self.cmb_format.addItem(tr("format_title"), FORMAT_TITLE)
+        if self.settings is not None:
+            saved = self.cmb_format.findData(self.settings.value("rename_format", FORMAT_ARTIST_TITLE))
+            self.cmb_format.setCurrentIndex(max(saved, 0))
+        self.chk_rename.toggled.connect(self.cmb_format.setEnabled)
+        format_layout = QHBoxLayout()
+        format_layout.addWidget(QLabel(tr("lbl_rename_format")))
+        format_layout.addWidget(self.cmb_format)
+        format_layout.addStretch()
+
+        opt_box = QVBoxLayout()
+        opt_box.addLayout(opt_layout)
+        opt_box.addLayout(format_layout)
+        opt_group.setLayout(opt_box)
 
         layout.addWidget(top_group)
         layout.addWidget(opt_group)
@@ -137,9 +159,13 @@ class WebMatcherDialog(QDialog):
 
         header = self.web_table.horizontalHeader()
         header.setSectionResizeMode(COL_NUM, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(COL_TITLE, QHeaderView.ResizeMode.Stretch)
+        # The artist columns get all the space that is left; title and comment can be dragged
+        header.setSectionResizeMode(COL_TITLE, QHeaderView.ResizeMode.Interactive)
+        header.resizeSection(COL_TITLE, 150)
         header.setSectionResizeMode(COL_ARTIST, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(COL_COMMENT, QHeaderView.ResizeMode.Stretch) # Comment Column
+        header.setSectionResizeMode(COL_COMMENT, QHeaderView.ResizeMode.Interactive)
+        header.resizeSection(COL_COMMENT, 110)
+        header.setStretchLastSection(False)
         header.setSectionResizeMode(COL_WEB_ARTIST, QHeaderView.ResizeMode.Stretch)
         # Show "Web artist" right next to the (recommended) artist
         header.moveSection(header.visualIndex(COL_WEB_ARTIST), header.visualIndex(COL_ARTIST) + 1)
@@ -153,6 +179,14 @@ class WebMatcherDialog(QDialog):
         self.web_table.verticalHeader().setVisible(False)
         self.web_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         right_box.addWidget(self.web_table)
+        # Full artist names of the selected row (the columns can be too narrow)
+        self.lbl_row_detail = QLabel()
+        self.lbl_row_detail.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_row_detail.setWordWrap(True)
+        self.lbl_row_detail.setMinimumHeight(40)
+        self.lbl_row_detail.setStyleSheet("color: #f0f0f0;")
+        self.web_table.currentCellChanged.connect(self.update_row_detail)
+        right_box.addWidget(self.lbl_row_detail)
         self.lbl_artist_summary = QLabel()
         self.lbl_artist_summary.setWordWrap(True)
         self.lbl_artist_summary.setStyleSheet("color: #aaa; font-size: 12px;")
@@ -160,6 +194,9 @@ class WebMatcherDialog(QDialog):
 
         splitter.addWidget(left_container)
         splitter.addWidget(right_container)
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 3)
+        splitter.setSizes([400, 600])
         match_layout.addWidget(splitter)
         match_group.setLayout(match_layout)
 
@@ -232,6 +269,10 @@ class WebMatcherDialog(QDialog):
             comment = track[4] if len(track) > 4 else ""
             self.web_table.setItem(i, 4, QTableWidgetItem(comment))
 
+        for row in range(self.web_table.rowCount()):
+            for col in (COL_TITLE, COL_COMMENT, COL_WEB_ARTIST):
+                item = self.web_table.item(row, col)
+                item.setToolTip(item.text())
         self._filling = False
         self.refresh_artist_suggestions()
         self.btn_apply.setEnabled(True)
@@ -260,7 +301,7 @@ class WebMatcherDialog(QDialog):
         color = ARTIST_COLORS[status]
         item.setForeground(QBrush(QColor(color)) if color else QBrush())
         item.setIcon(_dot_icon(color) if color else QIcon())
-        item.setToolTip(tip)
+        item.setToolTip(f"{item.text()}\n{tip}" if tip else item.text())
         item.setData(Qt.ItemDataRole.UserRole, status)
 
     def on_table_item_changed(self, item):
@@ -271,7 +312,18 @@ class WebMatcherDialog(QDialog):
         self._filling = False
         self.update_artist_summary()
 
+    def update_row_detail(self, *_):
+        """Show the full artist names of the selected row below the table."""
+        row = self.web_table.currentRow()
+        artist, web = self.web_table.item(row, COL_ARTIST), self.web_table.item(row, COL_WEB_ARTIST)
+        if artist is None or web is None:
+            self.lbl_row_detail.clear()
+            return
+        self.lbl_row_detail.setText(f"{tr('lbl_artist')}: {artist.text()}\n"
+                                    f"{tr('web_artist_col')}: {web.text()}")
+
     def update_artist_summary(self):
+        self.update_row_detail()
         if self.catalog is None:
             return
         counts = dict.fromkeys(STATUSES, 0)
@@ -355,8 +407,12 @@ class WebMatcherDialog(QDialog):
             'artist': self.chk_artist.isChecked(),
             'track': self.chk_track.isChecked(),
             'rename': self.chk_rename.isChecked(),
+            'rename_format': self.cmb_format.currentData(),
             'lyrics': self.chk_lyrics.isChecked()
         }
+
+        if self.settings is not None:
+            self.settings.setValue("rename_format", options['rename_format'])
 
         self.matches_confirmed.emit(reordered_files, final_track_data, self.scraped_album, options)
         self.accept()
